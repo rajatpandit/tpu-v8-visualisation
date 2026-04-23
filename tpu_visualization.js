@@ -2,7 +2,7 @@
 const colors = {
     ici: '#00ff00',      // Bright Green
     copper: '#ffaa00',   // Bright Orange
-    ocs: '#00ffff',      // Cyan / Bright Blue
+    ocs: '#bf00ff',      // Electric Purple
     host_link: '#888888' // Gray
 };
 
@@ -45,17 +45,22 @@ function updateUI() {
      }
 }
 
-// Helper to create text sprites for labels
+// Helper to create text sprites for labels - Updated for Sci-Fi look
 function createLabelSprite(text) {
     const canvas = document.createElement('canvas');
     const ctx = canvas.getContext('2d');
     canvas.width = 256;
     canvas.height = 64;
     
-    ctx.font = 'bold 24px sans-serif';
-    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 20px "Orbitron", sans-serif';
+    ctx.fillStyle = '#ff7300'; // Orange
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
+    
+    // Add shadow for glow effect
+    ctx.shadowColor = '#ff7300';
+    ctx.shadowBlur = 5;
+    
     ctx.fillText(text, 128, 32);
     
     const texture = new THREE.Texture(canvas);
@@ -112,7 +117,6 @@ function generateData() {
             }
             
             // Inter-Group Optical OCS Links
-            // UPDATED: Draw multiple discrete arcs to represent the count of links correctly!
             if (!isFailedBoard) {
                 for (let c = 0; c < ocsLinksLimit; c++) {
                     links.push({ 
@@ -120,7 +124,7 @@ function generateData() {
                         target: ocsNodeId, 
                         color: colors.ocs, 
                         type: 'ocs',
-                        curve: 0.1 + (c * 0.08) // Spread them out by giving each link a unique curvature
+                        curve: 0.1 + (c * 0.08)
                     });
                 }
             }
@@ -132,14 +136,21 @@ function generateData() {
 
 // Setup Three.js Scene manually
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x111111);
+scene.background = new THREE.Color(0x05000a); // Sci-Fi Dark (Purple tint)
 
-const ambientLight = new THREE.AmbientLight(0xbbbbbb);
+// Add fog for depth
+scene.fog = new THREE.FogExp2(0x05000a, 0.0008);
+
+const ambientLight = new THREE.AmbientLight(0x444444);
 scene.add(ambientLight);
 
-const directionalLight = new THREE.DirectionalLight(0xffffff, 0.8);
+const directionalLight = new THREE.DirectionalLight(0xff7300, 0.8); // Orange light
 directionalLight.position.set(10, 20, 10);
 scene.add(directionalLight);
+
+const pointLight = new THREE.PointLight(0xbf00ff, 0.5, 1000); // Purple point light
+pointLight.position.set(0, 0, 0);
+scene.add(pointLight);
 
 const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 3000);
 camera.position.z = 550;
@@ -147,6 +158,32 @@ camera.position.z = 550;
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(window.innerWidth, window.innerHeight);
 document.getElementById('3d-graph').appendChild(renderer.domElement);
+
+// Add a glowing grid
+const gridHelper = new THREE.GridHelper(2000, 50, 0xff7300, 0x001122);
+gridHelper.position.y = -300;
+gridHelper.material.opacity = 0.2;
+gridHelper.material.transparent = true;
+scene.add(gridHelper);
+
+// Add Starfield / Data field
+const starsGeometry = new THREE.BufferGeometry();
+const starsCount = 2000;
+const starPositions = new Float32Array(starsCount * 3);
+
+for(let i = 0; i< starsCount * 3; i++) {
+    starPositions[i] = (Math.random() - 0.5) * 2000;
+}
+
+starsGeometry.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
+const starsMaterial = new THREE.PointsMaterial({
+    color: 0xff7300, // Orange particles
+    size: 2,
+    transparent: true,
+    opacity: 0.5
+});
+const starField = new THREE.Points(starsGeometry, starsMaterial);
+scene.add(starField);
 
 // Interaction handlers
 let isDragging = false;
@@ -226,19 +263,27 @@ const MyGraph = new ThreeForceGraph()
         let nodeMesh;
 
         if (node.type === 'board_assembly') {
-            const trayColor = node.inactive ? 0x333333 : 0x276a3c;
-            const tpuColor = node.inactive ? 0x555555 : 0x2a6db8;
-            const hostColor = node.inactive ? 0x444444 : 0xac3232;
+            const trayColor = node.inactive ? 0x111111 : 0x001122;
+            const tpuColor = node.inactive ? 0x333333 : 0x00f5ff; // Keep blue for TPU
+            const hostColor = node.inactive ? 0x222222 : 0xff007f; // Keep red for Host
 
             if (showTray.checked) {
                 const trayGeom = new THREE.BoxGeometry(80, 4, 80);
-                const trayMat = new THREE.MeshStandardMaterial({ color: trayColor });
+                const trayMat = new THREE.MeshStandardMaterial({ 
+                    color: trayColor,
+                    emissive: trayColor,
+                    emissiveIntensity: 0.2
+                });
                 const trayMesh = new THREE.Mesh(trayGeom, trayMat);
                 group.add(trayMesh);
             }
             
             const tpuGeom = new THREE.BoxGeometry(16, 4, 16);
-            const tpuMat = new THREE.MeshStandardMaterial({ color: tpuColor });
+            const tpuMat = new THREE.MeshStandardMaterial({ 
+                color: tpuColor,
+                emissive: tpuColor,
+                emissiveIntensity: 0.5
+            });
             
             const tpuPositions = [
                 {x: -25, z: -25}, {x: 25, z: -25},
@@ -258,7 +303,11 @@ const MyGraph = new ThreeForceGraph()
             });
             
             const hostGeom = new THREE.BoxGeometry(12, 12, 12);
-            const hostMat = new THREE.MeshStandardMaterial({ color: hostColor });
+            const hostMat = new THREE.MeshStandardMaterial({ 
+                color: hostColor,
+                emissive: hostColor,
+                emissiveIntensity: 0.5
+            });
             
             const hostPositions = [
                 {x: 0, z: -20}, {x: 0, z: 20}
@@ -309,7 +358,11 @@ const MyGraph = new ThreeForceGraph()
 
         if (node.type === 'ocs') {
             const geom = new THREE.BoxGeometry(24, 24, 24);
-            const mat = new THREE.MeshStandardMaterial({ color: 0xbf00ff });
+            const mat = new THREE.MeshStandardMaterial({ 
+                color: 0xbf00ff,
+                emissive: 0xbf00ff,
+                emissiveIntensity: 0.5
+            });
             nodeMesh = new THREE.Mesh(geom, mat);
             group.add(nodeMesh);
             
@@ -333,7 +386,6 @@ const MyGraph = new ThreeForceGraph()
     })
     .linkWidth(2)
     .linkCurvature(link => {
-        // USE UNIQUE CURVATURE STORED IN DATA TO RENDER SEPARATE ARCS
         if (link.type === 'ocs' && link.curve) return link.curve;
         return 0.2;
     })
@@ -386,6 +438,9 @@ function animate() {
         camera.lookAt(scene.position);
     }
     
+    // Animate stars slowly
+    starField.rotation.y += 0.0002;
+    
     renderer.render(scene, camera);
     requestAnimationFrame(animate);
 }
@@ -413,7 +468,7 @@ scopeRadios.forEach(radio => {
         if (currentScope === 'group') zoomDist = 550;
         if (currentScope === 'pod') zoomDist = 1200;
         
-        zoomLabel.innerText = `Zoom Distance: ${zoomDist}`;
+        zoomLabel.innerText = `RADAR_RANGE: ${zoomDist}`;
         zoomScale.value = zoomDist;
         
         const currentPos = camera.position;
@@ -429,7 +484,7 @@ scopeRadios.forEach(radio => {
 
 groupsScale.addEventListener('input', (e) => {
     activeGroups = parseInt(e.target.value);
-    groupsLabel.innerText = `Number of Groups: ${activeGroups}`;
+    groupsLabel.innerText = `NODE_COUNT: ${activeGroups}`;
     updateGraph();
 });
 
@@ -454,7 +509,7 @@ showLabels.addEventListener('change', (e) => {
 showTray.addEventListener('change', updateGraph);
 
 ocsLinksPerBoard.addEventListener('input', (e) => {
-    ocsLinksLabel.innerText = `OCS Links per Board: ${e.target.value}`;
+    ocsLinksLabel.innerText = `OCS_CHANNELS: ${e.target.value}`;
     updateGraph();
 });
 
@@ -462,7 +517,7 @@ simulateFaults.addEventListener('change', updateGraph);
 
 zoomScale.addEventListener('input', (e) => {
     const val = parseInt(e.target.value);
-    zoomLabel.innerText = `Zoom Distance: ${val}`;
+    zoomLabel.innerText = `RADAR_RANGE: ${val}`;
     const currentPos = camera.position;
     const dist = Math.sqrt(currentPos.x**2 + currentPos.y**2 + currentPos.z**2);
     if (dist === 0) return;
