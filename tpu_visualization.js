@@ -157,12 +157,28 @@ renderer.domElement.addEventListener('mousedown', (e) => {
     previousMousePosition = { x: e.clientX, y: e.clientY };
 });
 
+renderer.domElement.addEventListener('touchstart', (e) => {
+    isDragging = true;
+    const touch = e.touches[0];
+    previousMousePosition = { x: touch.clientX, y: touch.clientY };
+});
+
 renderer.domElement.addEventListener('mousemove', (e) => {
     if (!isDragging) return;
-    
+    handleRotation(e.clientX, e.clientY);
+});
+
+renderer.domElement.addEventListener('touchmove', (e) => {
+    if (!isDragging) return;
+    const touch = e.touches[0];
+    handleRotation(touch.clientX, touch.clientY);
+    e.preventDefault();
+}, { passive: false });
+
+function handleRotation(clientX, clientY) {
     const deltaMove = {
-        x: e.clientX - previousMousePosition.x,
-        y: e.clientY - previousMousePosition.y
+        x: clientX - previousMousePosition.x,
+        y: clientY - previousMousePosition.y
     };
     
     const rotationSpeed = 0.005;
@@ -182,10 +198,14 @@ renderer.domElement.addEventListener('mousemove', (e) => {
     
     camera.lookAt(scene.position);
     
-    previousMousePosition = { x: e.clientX, y: e.clientY };
-});
+    previousMousePosition = { x: clientX, y: clientY };
+}
 
 window.addEventListener('mouseup', () => {
+    isDragging = false;
+});
+
+window.addEventListener('touchend', () => {
     isDragging = false;
 });
 
