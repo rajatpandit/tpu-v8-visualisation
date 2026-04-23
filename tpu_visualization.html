@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>TPU v8i Boardfly Topology Visualization</title>
+    <style>
+        body { margin: 0; overflow: hidden; background-color: #111111; color: #eee; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        #3d-graph { width: 100vw; height: 100vh; }
+        #controls {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            background: rgba(30, 30, 35, 0.85);
+            backdrop-filter: blur(10px);
+            padding: 25px;
+            border-radius: 12px;
+            box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.37);
+            max-width: 320px;
+            z-index: 1000;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+        #info-panel {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            background: rgba(30, 30, 35, 0.85);
+            backdrop-filter: blur(10px);
+            padding: 25px;
+            border-radius: 12px;
+            box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.37);
+            max-width: 340px;
+            z-index: 1000;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            max-height: 90vh;
+            overflow-y: auto;
+        }
+        h3 { margin-top: 0; color: #fff; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 10px; font-size: 18px; }
+        h4 { margin-top: 15px; margin-bottom: 5px; color: #4f46e5; font-size: 13px; text-transform: uppercase; letter-spacing: 0.5px; }
+        .control-group { margin-bottom: 20px; }
+        .control-group label { display: block; margin-bottom: 8px; font-weight: 600; font-size: 11px; text-transform: uppercase; color: #888; letter-spacing: 1px; }
+        .control-group input[type="range"] { width: 100%; background: #333; height: 4px; border-radius: 2px; outline: none; accent-color: #4f46e5; }
+        .checkbox-label { display: flex; align-items: center; cursor: pointer; margin-bottom: 8px; font-size: 13px; color: #ccc; }
+        .checkbox-label input { margin-right: 10px; accent-color: #4f46e5; }
+        .info-box { font-size: 12px; color: #aaa; margin-top: 15px; line-height: 1.6; background: rgba(0,0,0,0.2); padding: 10px; border-radius: 6px; }
+        .legend-item { display: flex; align-items: center; margin-bottom: 4px; font-size: 12px; }
+        .legend-color { width: 12px; height: 12px; margin-right: 8px; border-radius: 2px; }
+        
+        /* Info Panel specific styles */
+        .info-section p, .info-section li {
+            font-size: 12.5px;
+            color: #ccc;
+            line-height: 1.6;
+            margin-bottom: 10px;
+        }
+        .info-section ul {
+            padding-left: 15px;
+            margin-top: 5px;
+        }
+        .highlight {
+            color: #fff;
+            font-weight: 600;
+        }
+    </style>
+    <!-- Load Three.js and ThreeForceGraph via standard scripts to avoid CORS issues -->
+    <script src="https://unpkg.com/three@0.149.0/build/three.min.js"></script>
+    <script src="https://unpkg.com/three-forcegraph@1.41.3/dist/three-forcegraph.min.js"></script>
+</head>
+<body>
+    <!-- Left Controls Panel -->
+    <div id="controls">
+        <h3>TPU v8i Boardfly</h3>
+        
+        <div class="control-group">
+            <label>Scope / Scale</label>
+            <label class="checkbox-label"><input type="radio" name="scope" value="bb"> Building Block (Single Tray)</label>
+            <label class="checkbox-label"><input type="radio" name="scope" value="group" checked> Localized Group (32 Chips)</label>
+            <label class="checkbox-label"><input type="radio" name="scope" value="pod"> Full Pod (Multi-Group)</label>
+        </div>
+
+        <div class="control-group" id="groups-scale-group" style="display:none;">
+            <label id="groups-label">Number of Groups: 2</label>
+            <input type="range" id="groups-scale" min="2" max="36" value="2">
+        </div>
+
+        <div class="control-group">
+            <label>Interconnects</label>
+            <label class="checkbox-label"><input type="checkbox" id="show-ici" checked> ICI Ring</label>
+            <label class="checkbox-label"><input type="checkbox" id="show-copper" checked> Copper Mesh</label>
+            <label class="checkbox-label"><input type="checkbox" id="show-ocs" checked> Optical OCS</label>
+            <label class="checkbox-label"><input type="checkbox" id="show-host-links" checked> Host-TPU Links</label>
+        </div>
+
+        <div class="control-group">
+            <label>Display Options</label>
+            <label class="checkbox-label"><input type="checkbox" id="show-labels" checked> Show Node Labels</label>
+            <!-- Added Tray Toggle -->
+            <label class="checkbox-label"><input type="checkbox" id="show-tray" checked> Show Tray Base</label>
+        </div>
+
+        <div class="control-group">
+            <label>Limits & Constraints (Specs)</label>
+            <div id="ocs-links-control" style="display:none;">
+                <label id="ocs-links-label">OCS Links per Board: 1</label>
+                <input type="range" id="ocs-links-per-board" min="1" max="4" value="1">
+            </div>
+            <div id="fault-tolerance-control" style="display:none; margin-top: 10px;">
+                <label class="checkbox-label"><input type="checkbox" id="simulate-faults"> Simulate 1024 Active Mode</label>
+            </div>
+        </div>
+        
+        <div class="control-group">
+            <label id="zoom-label">Zoom Distance: 550</label>
+            <input type="range" id="zoom-scale" min="100" max="1500" value="550">
+        </div>
+
+        <div class="info-box">
+            <strong>Legend:</strong><br>
+            <div class="legend-item"><div class="legend-color" style="background: #2a6db8;"></div>TPU Chip (Blue on Green)</div>
+            <div class="legend-item"><div class="legend-color" style="background: #ac3232;"></div>Host CPU (Red)</div>
+            <div class="legend-item"><div class="legend-color" style="background: #bf00ff;"></div>OCS Switch (Purple)</div>
+            <div class="legend-item"><div class="legend-color" style="background: #00ff00;"></div>ICI Ring</div>
+            <div class="legend-item"><div class="legend-color" style="background: #ffaa00;"></div>Copper Mesh</div>
+            <div class="legend-item"><div class="legend-color" style="background: #00ffff;"></div>Optical Link</div>
+            <div class="legend-item"><div class="legend-color" style="background: #888888;"></div>Host-TPU Link</div>
+            <div class="legend-item"><div class="legend-color" style="background: #555555;"></div>Inactive/Failed Node</div>
+        </div>
+    </div>
+
+    <!-- Right Info Panel -->
+    <div id="info-panel">
+        <h3>Architecture Specs</h3>
+        
+        <div class="info-section">
+            <h4>The Boardfly Topology</h4>
+            <p>Boardfly is a Dragonfly-inspired hierarchical network topology optimized for low-latency token generation in agentic AI workloads.</p>
+        </div>
+
+        <div class="info-section">
+            <h4>1. Physical Hierarchy</h4>
+            <ul>
+                <li><span class="highlight">Building Block</span>: 4 TPU chips in a ring on a single hardware tray.</li>
+                <li><span class="highlight">Group</span>: 8 trays (32 chips) fully meshed.</li>
+                <li><span class="highlight">Pod</span>: Up to 36 groups (1,152 chips) connected via optical switches.</li>
+            </ul>
+        </div>
+
+        <div class="info-section">
+            <h4>2. Optical Circuit Switch (OCS)</h4>
+            <p>Uses MEMS micro-mirrors to physically route light beams. This creates zero-latency optical pathways between groups without electrical conversion overhead.</p>
+        </div>
+
+        <div class="info-section">
+            <h4>3. Compute to Host Ratio</h4>
+            <p>The architecture uses a strict <span class="highlight">2:1 TPU-to-CPU ratio</span>. Every tray has 2 Axion ARM hosts serving 4 TPU chips to prevent feeding bottlenecks.</p>
+        </div>
+
+        <div class="info-section">
+            <h4>4. Port Allocation Constraint</h4>
+            <p>Each 4-chip board has exactly 16 external ports: <span class="highlight">11</span> are locked for the local copper mesh, and <span class="highlight">5</span> are available for optical scaling.</p>
+        </div>
+    </div>
+
+    <div id="3d-graph"></div>
+
+    <!-- Load custom JS -->
+    <script src="tpu_visualization.js"></script>
+</body>
+</html>

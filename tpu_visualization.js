@@ -1,0 +1,454 @@
+// Color mapping for links
+const colors = {
+    ici: '#00ff00',      // Bright Green
+    copper: '#ffaa00',   // Bright Orange
+    ocs: '#00ffff',      // Cyan / Bright Blue
+    host_link: '#888888' // Gray
+};
+
+// UI Elements
+const scopeRadios = document.querySelectorAll('input[name="scope"]');
+const groupsScale = document.getElementById('groups-scale');
+const groupsLabel = document.getElementById('groups-label');
+const groupsScaleGroup = document.getElementById('groups-scale-group');
+const showIci = document.getElementById('show-ici');
+const showCopper = document.getElementById('show-copper');
+const showOcs = document.getElementById('show-ocs');
+const showHostLinks = document.getElementById('show-host-links');
+const showLabels = document.getElementById('show-labels');
+const showTray = document.getElementById('show-tray');
+const zoomScale = document.getElementById('zoom-scale');
+const zoomLabel = document.getElementById('zoom-label');
+
+// New UI Elements from specs.md
+const ocsLinksPerBoard = document.getElementById('ocs-links-per-board');
+const ocsLinksLabel = document.getElementById('ocs-links-label');
+const simulateFaults = document.getElementById('simulate-faults');
+
+// State - DEFAULT TO GROUP SCOPE
+let currentScope = 'group';
+let activeGroups = 2;
+
+function updateUI() {
+     if (currentScope === 'pod') {
+         groupsScaleGroup.style.display = 'block';
+         document.getElementById('fault-tolerance-control').style.display = 'block';
+     } else {
+         groupsScaleGroup.style.display = 'none';
+         document.getElementById('fault-tolerance-control').style.display = 'none';
+     }
+     
+     if (showOcs.checked && (currentScope === 'pod' || currentScope === 'group')) {
+         document.getElementById('ocs-links-control').style.display = 'block';
+     } else {
+         document.getElementById('ocs-links-control').style.display = 'none';
+     }
+}
+
+// Helper to create text sprites for labels
+function createLabelSprite(text) {
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d');
+    canvas.width = 256;
+    canvas.height = 64;
+    
+    ctx.font = 'bold 24px sans-serif';
+    ctx.fillStyle = '#ffffff';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, 128, 32);
+    
+    const texture = new THREE.Texture(canvas);
+    texture.needsUpdate = true;
+    const material = new THREE.SpriteMaterial({ map: texture, transparent: true });
+    const sprite = new THREE.Sprite(material);
+    sprite.scale.set(40, 10, 1);
+    return sprite;
+}
+
+function generateData() {
+    const nodes = [];
+    const links = [];
+    
+    const ocsNodeId = 'OCS_CENTRAL';
+    
+    // 1. BB SCOPE: Single Tray
+    if (currentScope === 'bb') {
+        nodes.push({ id: 'G0_B0', type: 'board_assembly', name: 'Building Block Tray' });
+        return { nodes, links };
+    }
+    
+    // 2. GROUP and POD SCOPES
+    let numGroups = 1;
+    let numBoards = 8;
+
+    if (currentScope === 'group') {
+        numGroups = 1;
+    } else if (currentScope === 'pod') {
+        numGroups = activeGroups;
+    }
+
+    nodes.push({ id: ocsNodeId, type: 'ocs', name: 'OCS Switch' });
+
+    const simulateFaultsChecked = simulateFaults.checked && currentScope === 'pod';
+    const ocsLinksLimit = parseInt(ocsLinksPerBoard.value);
+
+    for (let g = 0; g < numGroups; g++) {
+        for (let b = 0; b < numBoards; b++) {
+            const isFailedBoard = simulateFaultsChecked && g < 32 && b === 0;
+            
+            nodes.push({ 
+                id: `G${g}_B${b}`, 
+                type: 'board_assembly', 
+                name: `Tray ${b} (Group ${g})`,
+                inactive: isFailedBoard
+            });
+            
+            // Intra-Group Copper Mesh
+            for (let b1 = 0; b1 < numBoards; b1++) {
+                for (let b2 = b1 + 1; b2 < numBoards; b2++) {
+                    links.push({ source: `G${g}_B${b1}`, target: `G${g}_B${b2}`, color: colors.copper, type: 'copper' });
+                }
+            }
+            
+            // Inter-Group Optical OCS Links
+            // UPDATED: Draw multiple discrete arcs to represent the count of links correctly!
+            if (!isFailedBoard) {
+                for (let c = 0; c < ocsLinksLimit; c++) {
+                    links.push({ 
+                        source: `G${g}_B${b}`, 
+                        target: ocsNodeId, 
+                        color: colors.ocs, 
+                        type: 'ocs',
+                        curve: 0.1 + (c * 0.08) // Spread them out by giving each link a unique curvature
+                    });
+                }
+            }
+        }
+    }
+
+    return { nodes, links };
+}
+
+// Setup Three.js Scene manually
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x111111);
+
+const ambientLight = new THREE.AmbientLight(0xbbbbbb);
+scene.add(ambientLight);
+
+const directionalLight = new THREE.DirectionalLight(0xffffff, 0.8);
+directionalLight.position.set(10, 20, 10);
+scene.add(directionalLight);
+
+const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 3000);
+camera.position.z = 550;
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(window.innerWidth, window.innerHeight);
+document.getElementById('3d-graph').appendChild(renderer.domElement);
+
+// Interaction handlers
+let isDragging = false;
+let previousMousePosition = { x: 0, y: 0 };
+
+renderer.domElement.addEventListener('mousedown', (e) => {
+    isDragging = true;
+    previousMousePosition = { x: e.clientX, y: e.clientY };
+});
+
+renderer.domElement.addEventListener('mousemove', (e) => {
+    if (!isDragging) return;
+    
+    const deltaMove = {
+        x: e.clientX - previousMousePosition.x,
+        y: e.clientY - previousMousePosition.y
+    };
+    
+    const rotationSpeed = 0.005;
+    const radius = camera.position.length();
+    
+    let phi = Math.acos(camera.position.y / radius);
+    let theta = Math.atan2(camera.position.x, camera.position.z);
+    
+    theta -= deltaMove.x * rotationSpeed;
+    phi -= deltaMove.y * rotationSpeed;
+    
+    phi = Math.max(0.1, Math.min(Math.PI - 0.1, phi));
+    
+    camera.position.x = radius * Math.sin(phi) * Math.sin(theta);
+    camera.position.y = radius * Math.cos(phi);
+    camera.position.z = radius * Math.sin(phi) * Math.cos(theta);
+    
+    camera.lookAt(scene.position);
+    
+    previousMousePosition = { x: e.clientX, y: e.clientY };
+});
+
+window.addEventListener('mouseup', () => {
+    isDragging = false;
+});
+
+renderer.domElement.addEventListener('wheel', (e) => {
+    const zoomSpeed = 0.2;
+    const radius = camera.position.length();
+    let newRadius = radius + e.deltaY * zoomSpeed;
+    newRadius = Math.max(100, Math.min(2500, newRadius));
+    camera.position.setLength(newRadius);
+    e.preventDefault();
+}, { passive: false });
+
+// Create the graph instance
+const MyGraph = new ThreeForceGraph()
+    .graphData(generateData())
+    .nodeThreeObject(node => {
+        const group = new THREE.Group();
+        let nodeMesh;
+
+        if (node.type === 'board_assembly') {
+            const trayColor = node.inactive ? 0x333333 : 0x276a3c;
+            const tpuColor = node.inactive ? 0x555555 : 0x2a6db8;
+            const hostColor = node.inactive ? 0x444444 : 0xac3232;
+
+            if (showTray.checked) {
+                const trayGeom = new THREE.BoxGeometry(80, 4, 80);
+                const trayMat = new THREE.MeshStandardMaterial({ color: trayColor });
+                const trayMesh = new THREE.Mesh(trayGeom, trayMat);
+                group.add(trayMesh);
+            }
+            
+            const tpuGeom = new THREE.BoxGeometry(16, 4, 16);
+            const tpuMat = new THREE.MeshStandardMaterial({ color: tpuColor });
+            
+            const tpuPositions = [
+                {x: -25, z: -25}, {x: 25, z: -25},
+                {x: 25, z: 25}, {x: -25, z: 25}
+            ];
+            
+            tpuPositions.forEach((pos, i) => {
+                const tpuMesh = new THREE.Mesh(tpuGeom, tpuMat);
+                tpuMesh.position.set(pos.x, 4, pos.z);
+                group.add(tpuMesh);
+                
+                const label = createLabelSprite(`TPU ${i}`);
+                label.position.set(pos.x, 12, pos.z);
+                label.visible = showLabels.checked;
+                label.name = 'node-label';
+                group.add(label);
+            });
+            
+            const hostGeom = new THREE.BoxGeometry(12, 12, 12);
+            const hostMat = new THREE.MeshStandardMaterial({ color: hostColor });
+            
+            const hostPositions = [
+                {x: 0, z: -20}, {x: 0, z: 20}
+            ];
+            
+            hostPositions.forEach((pos, i) => {
+                const hostMesh = new THREE.Mesh(hostGeom, hostMat);
+                hostMesh.position.set(pos.x, 8, pos.z);
+                group.add(hostMesh);
+                
+                const label = createLabelSprite(`Host ${i}`);
+                label.position.set(pos.x, 18, pos.z);
+                label.visible = showLabels.checked;
+                label.name = 'node-label';
+                group.add(label);
+            });
+            
+            if (showIci.checked) {
+                const material = new THREE.LineBasicMaterial({ color: 0x00ff00, linewidth: 3 });
+                const points = [];
+                points.push(new THREE.Vector3(-25, 4, -25));
+                points.push(new THREE.Vector3(25, 4, -25));
+                points.push(new THREE.Vector3(25, 4, 25));
+                points.push(new THREE.Vector3(-25, 4, 25));
+                points.push(new THREE.Vector3(-25, 4, -25));
+                
+                const geometry = new THREE.BufferGeometry().setFromPoints(points);
+                const line = new THREE.Line(geometry, material);
+                group.add(line);
+            }
+
+            if (showHostLinks.checked) {
+                const material = new THREE.LineBasicMaterial({ color: 0x888888, linewidth: 2 });
+                const p1 = []; p1.push(new THREE.Vector3(0, 4, -20)); p1.push(new THREE.Vector3(-25, 4, -25));
+                const p2 = []; p2.push(new THREE.Vector3(0, 4, -20)); p2.push(new THREE.Vector3(25, 4, -25));
+                const p3 = []; p3.push(new THREE.Vector3(0, 4, 20)); p3.push(new THREE.Vector3(25, 4, 25));
+                const p4 = []; p4.push(new THREE.Vector3(0, 4, 20)); p4.push(new THREE.Vector3(-25, 4, 25));
+                
+                [p1, p2, p3, p4].forEach(pts => {
+                    const geom = new THREE.BufferGeometry().setFromPoints(pts);
+                    const line = new THREE.Line(geom, material);
+                    group.add(line);
+                });
+            }
+            
+            return group;
+        }
+
+        if (node.type === 'ocs') {
+            const geom = new THREE.BoxGeometry(24, 24, 24);
+            const mat = new THREE.MeshStandardMaterial({ color: 0xbf00ff });
+            nodeMesh = new THREE.Mesh(geom, mat);
+            group.add(nodeMesh);
+            
+            const label = createLabelSprite(node.name || node.id);
+            label.name = 'node-label';
+            label.position.y = 20;
+            label.visible = showLabels.checked;
+            group.add(label);
+            
+            return group;
+        }
+        
+        return null;
+    })
+    .linkColor(link => {
+        if (link.type === 'ici' && !showIci.checked) return 'rgba(0,0,0,0)';
+        if (link.type === 'copper' && !showCopper.checked) return 'rgba(0,0,0,0)';
+        if (link.type === 'ocs' && !showOcs.checked) return 'rgba(0,0,0,0)';
+        if (link.type === 'host_link' && !showHostLinks.checked) return 'rgba(0,0,0,0)';
+        return link.color;
+    })
+    .linkWidth(2)
+    .linkCurvature(link => {
+        // USE UNIQUE CURVATURE STORED IN DATA TO RENDER SEPARATE ARCS
+        if (link.type === 'ocs' && link.curve) return link.curve;
+        return 0.2;
+    })
+    .warmupTicks(100)
+    .cooldownTicks(0);
+
+scene.add(MyGraph);
+
+// Apply physics forces
+MyGraph.d3Force('link')
+    .distance(link => {
+        if (link.type === 'ici') return 30;
+        if (link.type === 'copper') return 300;
+        if (link.type === 'ocs') return 600;
+        if (link.type === 'host_link') return 20;
+        return 30;
+    })
+    .strength(link => {
+        if (link.type === 'ici') return 1;
+        if (link.type === 'copper') return 0.4;
+        if (link.type === 'ocs') return 0.1;
+        if (link.type === 'host_link') return 1;
+        return 0.7;
+    });
+    
+MyGraph.d3Force('charge').strength(-400);
+
+// Animation loop
+function animate() {
+    MyGraph.tickFrame();
+    
+    MyGraph.traverse(obj => {
+        if (obj.isMesh || (obj.isGroup && obj !== MyGraph)) {
+            obj.rotation.set(0, 0, 0);
+        }
+    });
+    
+    // SLOW AUTO-ROTATION
+    if (!isDragging) {
+        const radius = camera.position.length();
+        let phi = Math.acos(camera.position.y / radius);
+        let theta = Math.atan2(camera.position.x, camera.position.z);
+        
+        theta += 0.001;
+        
+        camera.position.x = radius * Math.sin(phi) * Math.sin(theta);
+        camera.position.y = radius * Math.cos(phi);
+        camera.position.z = radius * Math.sin(phi) * Math.cos(theta);
+        
+        camera.lookAt(scene.position);
+    }
+    
+    renderer.render(scene, camera);
+    requestAnimationFrame(animate);
+}
+animate();
+
+window.addEventListener('resize', () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+// Update function
+function updateGraph() {
+    MyGraph.graphData(generateData());
+}
+
+// Event Listeners for UI
+scopeRadios.forEach(radio => {
+    radio.addEventListener('change', (e) => {
+        currentScope = e.target.value;
+        updateUI();
+        
+        let zoomDist = 550;
+        if (currentScope === 'bb') zoomDist = 200;
+        if (currentScope === 'group') zoomDist = 550;
+        if (currentScope === 'pod') zoomDist = 1200;
+        
+        zoomLabel.innerText = `Zoom Distance: ${zoomDist}`;
+        zoomScale.value = zoomDist;
+        
+        const currentPos = camera.position;
+        const dist = Math.sqrt(currentPos.x**2 + currentPos.y**2 + currentPos.z**2);
+        if (dist !== 0) {
+            const factor = zoomDist / dist;
+            camera.position.set(currentPos.x * factor, currentPos.y * factor, currentPos.z * factor);
+        }
+        
+        updateGraph();
+    });
+});
+
+groupsScale.addEventListener('input', (e) => {
+    activeGroups = parseInt(e.target.value);
+    groupsLabel.innerText = `Number of Groups: ${activeGroups}`;
+    updateGraph();
+});
+
+showIci.addEventListener('change', updateGraph);
+showCopper.addEventListener('change', updateGraph);
+showOcs.addEventListener('change', (e) => {
+    updateUI();
+    updateGraph();
+});
+
+showHostLinks.addEventListener('change', updateGraph);
+
+showLabels.addEventListener('change', (e) => {
+    const visible = e.target.checked;
+    MyGraph.traverse(obj => {
+        if (obj.name === 'node-label') {
+            obj.visible = visible;
+        }
+    });
+});
+
+showTray.addEventListener('change', updateGraph);
+
+ocsLinksPerBoard.addEventListener('input', (e) => {
+    ocsLinksLabel.innerText = `OCS Links per Board: ${e.target.value}`;
+    updateGraph();
+});
+
+simulateFaults.addEventListener('change', updateGraph);
+
+zoomScale.addEventListener('input', (e) => {
+    const val = parseInt(e.target.value);
+    zoomLabel.innerText = `Zoom Distance: ${val}`;
+    const currentPos = camera.position;
+    const dist = Math.sqrt(currentPos.x**2 + currentPos.y**2 + currentPos.z**2);
+    if (dist === 0) return;
+    const factor = val / dist;
+    camera.position.set(currentPos.x * factor, currentPos.y * factor, currentPos.z * factor);
+});
+
+updateUI();
+updateGraph();
