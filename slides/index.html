@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>TPU 8i & The Agentic Infrastructure Shift</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/reveal.js/5.0.4/reset.min.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/reveal.js/5.0.4/reveal.min.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/reveal.js/5.0.4/theme/black.min.css" id="theme">
+    <style>
+        .reveal h1, .reveal h2 {
+            text-transform: none;
+            font-weight: 600;
+        }
+        .reveal h1 { font-size: 2.2em; }
+        .reveal h2 { font-size: 1.5em; color: #4285F4; }
+        .reveal p { font-size: 1em; color: #e0e0e0; }
+    </style>
+</head>
+<body>
+    <div class="reveal">
+        <div class="slides">
+
+            <!-- Title Slide -->
+            <section>
+                <h1>TPU 8i</h1>
+                <h2>The Agentic Shift</h2>
+                <aside class="notes">
+                    Welcome everyone. Today we are going to discuss how specialized infrastructure like TPU 8i and the Boardfly network topology solve the bottlenecks of Agentic AI while diversifying provider risk.
+                </aside>
+            </section>
+
+            <!-- Slide 1 -->
+            <section>
+                <h1>From Models to Agents</h1>
+                <h2>Why Your Infrastructure Must Bifurcate</h2>
+                <aside class="notes">
+                    The Narrative: Traditional AI was "predictive" (one-shot). Agentic AI is "iterative" (multi-step logic, tool use, long-term memory). This transition creates a fundamental shift from being Compute-Bound to Memory-Bound.
+                    
+                    The Message: We can no longer use a "one-size-fits-all" chip. The TPU 8 generation is the first to recognize this by splitting into two specialized paths:
+                    - TPU 8t (Training): Brute force for model creation.
+                    - TPU 8i (Inference/Logic): High-concurrency logic for Agentic execution.
+                    
+                    Key Takeaway: To support agents, the infrastructure must prioritize "Time-to-First-Token" and "KV Cache Capacity" over raw FLOPS.
+                </aside>
+            </section>
+
+            <!-- Slide 2 -->
+            <section>
+                <h1>Boardfly Topology</h1>
+                <h2>A New Standard for Distributed Intelligence</h2>
+                <aside class="notes">
+                    The Narrative: Agentic AI relies on Mixture-of-Experts (MoE) architectures where data must travel instantly between "expert" chips. Traditional "Torus" networks are too slow, creating the Memory Wall.
+                    
+                    Technical Advantage:
+                    - 384 MB On-Chip SRAM: Moves KV Cache from slow external memory directly onto silicon.
+                    - 7-Hop Diameter: Using Optical Circuit Switching (OCS) to flatten the network, reducing logic latency by 50%.
+                    
+                    The Contrast:
+                    - Old Way (3D Torus): 16 hops. Every chip paused its work to route tokens. Created noisy neighbors and unpredictable lag.
+                    - Boardfly Advantage: Bypasses middle-men. 16 hops down to 7. Highly predictable to maintain an agent's "chain of thought".
+                    
+                    Trace Demo: Origin -> ICI Ring -> Tray Exit -> Copper Mesh -> OCS Ingress -> Optical Jump -> Pod Ingress -> Expert Ready (7 hops, 140ns).
+                </aside>
+            </section>
+
+            <!-- Slide 3 -->
+            <section>
+                <h1>Maximizing ROI</h1>
+                <h2>Strategic Resilience & Ecosystem Value</h2>
+                <aside class="notes">
+                    Risk Mitigation: As AI becomes your core business, "Single-Provider Lock-in" is the greatest risk. Google’s dual-partner strategy (Broadcom for 8t / MediaTek for 8i) creates a resilient, multi-vendor supply chain for your AI core.
+                    
+                    Value Maximization: The TPU 8i is an AI Hypercomputer.
+                    - 80% Improvement in Performance-per-Dollar.
+                    - 2x Gain in Performance-per-Watt.
+                    - Full-Stack Efficiency: Pairing TPU 8i with Axion (Arm-based) CPUs eliminates the "Host Bottleneck."
+                    
+                    Key Takeaway: A robust AI ecosystem plan requires infrastructure that is as diverse as the models it runs.
+                </aside>
+            </section>
+
+        </div>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/reveal.js/5.0.4/reveal.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/reveal.js/5.0.4/plugin/notes/notes.js"></script>
+    <script>
+        Reveal.initialize({
+            hash: true,
+            plugins: [ RevealNotes ],
+            controls: true,
+            progress: true,
+            center: true,
+            transition: 'fade'
+        });
+    </script>
+</body>
+</html>
