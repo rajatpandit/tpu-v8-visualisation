@@ -24,6 +24,11 @@ const zoomLabel = document.getElementById('zoom-label');
 const ocsLinksPerBoard = document.getElementById('ocs-links-per-board');
 const ocsLinksLabel = document.getElementById('ocs-links-label');
 const simulateFaults = document.getElementById('simulate-faults');
+const simulatePathBtn = document.getElementById('init-path');
+const pathControls = document.getElementById('path-controls');
+const prevHopBtn = document.getElementById('prev-hop');
+const nextHopBtn = document.getElementById('next-hop');
+const pathInfo = document.getElementById('path-info');
 
 // State - DEFAULT TO GROUP SCOPE
 let currentScope = 'group';
@@ -415,6 +420,7 @@ MyGraph.d3Force('charge').strength(-400);
 
 // Animation loop
 function animate() {
+    TWEEN.update();
     MyGraph.tickFrame();
     
     MyGraph.traverse(obj => {
@@ -456,6 +462,145 @@ window.addEventListener('resize', () => {
 function updateGraph() {
     MyGraph.graphData(generateData());
 }
+
+// --- Path Simulation Logic (Step-by-Step) ---
+let activePathParticle = null;
+let currentPathData = {
+    steps: [],
+    index: 0,
+    source: null,
+    target: null
+};
+
+function createStepParticle() {
+    if (activePathParticle) scene.remove(activePathParticle);
+
+    // Smaller but extremely high intensity (Bloom-like)
+    const geom = new THREE.SphereGeometry(4, 16, 16);
+    const mat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    activePathParticle = new THREE.Mesh(geom, mat);
+    
+    // Intense glow
+    const pLight = new THREE.PointLight(0x00ffff, 10, 150);
+    activePathParticle.add(pLight);
+    
+    // Add a lens flare-like ring
+    const ringGeom = new THREE.RingGeometry(6, 8, 32);
+    const ringMat = new THREE.MeshBasicMaterial({ color: 0x00ffff, transparent: true, opacity: 0.5, side: THREE.DoubleSide });
+    const ring = new THREE.Mesh(ringGeom, ringMat);
+    activePathParticle.add(ring);
+    
+    scene.add(activePathParticle);
+}
+
+function updatePathHUD() {
+    const i = currentPathData.index;
+    const steps = currentPathData.steps;
+    if (i >= steps.length) return;
+
+    const currentStep = steps[i];
+    
+    pathInfo.innerHTML = `
+        <div style="font-size: 11px; color: #00ffff; font-weight: bold; border-bottom: 1px solid rgba(0,255,255,0.3); margin-bottom: 4px; font-family: 'Orbitron';">
+            HOP [${i}/7]: ${currentStep.title}
+        </div>
+        <div style="color: #ff7300; font-size: 9px; font-family: sans-serif; line-height: 1.2;">
+            ${currentStep.desc}
+        </div>
+    `;
+
+    // Move particle to step position
+    if (activePathParticle) {
+        new TWEEN.Tween(activePathParticle.position)
+            .to({ x: currentStep.pos.x, y: currentStep.pos.y, z: currentStep.pos.z }, 600)
+            .easing(TWEEN.Easing.Quadratic.Out)
+            .start();
+            
+        // Rotate ring to face camera roughly
+        activePathParticle.children[1].lookAt(camera.position);
+    }
+}
+
+function initializeTrace() {
+    if (currentScope === 'bb') {
+        pathInfo.innerText = "SWITCH TO GROUP/POD SCOPE FOR NET TRACE";
+        return;
+    }
+
+    const data = MyGraph.graphData();
+    const boards = data.nodes.filter(n => n.type === 'board_assembly' && !n.inactive);
+    if (boards.length < 2) return;
+
+    // Pick source and destination from actual active board positions
+    const src = boards[Math.floor(Math.random() * boards.length)];
+    let dest = boards[Math.floor(Math.random() * boards.length)];
+    while (dest === src) dest = boards[Math.floor(Math.random() * boards.length)];
+
+    const ocsNode = data.nodes.find(n => n.id === 'OCS_CENTRAL');
+    
+    // Construct 8 physical points (0 to 7 hops) using exact 3D coordinates from the physics engine
+    const steps = [];
+    
+    // Exact positions retrieved from the graph's node objects (x, y, z)
+    const pSrc = { x: src.x, y: src.y, z: src.z };
+    const pDest = { x: dest.x, y: dest.y, z: dest.z };
+    const pOcs = { x: ocsNode.x, y: ocsNode.y, z: ocsNode.z };
+
+    // Step 0: Origin (Exactly on source node)
+    steps.push({ title: "ORIGIN", desc: `Token generated at ${src.id}`, pos: pSrc });
+    
+    // Step 1: ICI Ring (Interpolated towards egress)
+    steps.push({ title: "ICI_RING", desc: "Local peer synchronization on tray hardware.", pos: lerp(pSrc, pOcs, 0.15) });
+    
+    // Step 2: TRAY_EXIT
+    steps.push({ title: "TRAY_EXIT", desc: "Routing to external I/O port for group egress.", pos: lerp(pSrc, pOcs, 0.35) });
+    
+    // Step 3: COPPER_MESH
+    steps.push({ title: "COPPER_MESH", desc: "Traversing intra-group low-latency fabric.", pos: lerp(pSrc, pOcs, 0.7) });
+    
+    // Step 4: OCS_INGRESS (Exactly on OCS node)
+    steps.push({ title: "OCS_INGRESS", desc: "Entering Optical Circuit Switch domain.", pos: pOcs });
+    
+    // Step 5: OPTICAL_JUMP (Immediately after reflection)
+    steps.push({ title: "OPTICAL_JUMP", desc: "MEMS mirror reflection creates direct light path.", pos: lerp(pOcs, pDest, 0.3) });
+    
+    // Step 6: POD_INGRESS (Entering remote group interface)
+    steps.push({ title: "POD_INGRESS", desc: "Data arrival at remote group interface.", pos: lerp(pOcs, pDest, 0.7) });
+    
+    // Step 7: TARGET_EXPERT (Exactly on destination node)
+    steps.push({ title: "EXPERT_READY", desc: `Token delivered to ${dest.id}. Latency: 140ns.`, pos: pDest });
+
+    currentPathData = { steps, index: 0, source: src, target: dest };
+    
+    createStepParticle();
+    pathControls.style.display = 'flex';
+    simulatePathBtn.innerText = "RESET_TRACE";
+    updatePathHUD();
+}
+
+function lerp(p1, p2, t) {
+    return {
+        x: p1.x + (p2.x - p1.x) * t,
+        y: p1.y + (p2.y - p1.y) * t,
+        z: p1.z + (p2.z - p1.z) * t
+    };
+}
+
+simulatePathBtn.addEventListener('click', initializeTrace);
+
+nextHopBtn.addEventListener('click', () => {
+    if (currentPathData.index < currentPathData.steps.length - 1) {
+        currentPathData.index++;
+        updatePathHUD();
+    }
+});
+
+prevHopBtn.addEventListener('click', () => {
+    if (currentPathData.index > 0) {
+        currentPathData.index--;
+        updatePathHUD();
+    }
+});
 
 // Event Listeners for UI
 scopeRadios.forEach(radio => {
